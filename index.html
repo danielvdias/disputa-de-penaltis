@@ -28,14 +28,11 @@ button{font:700 17px system-ui,sans-serif;color:#fff;border:0;border-radius:14px
 .dots .g{background:#2fbf5b;border-color:#2fbf5b}.dots .x{background:#e23b3b;border-color:#e23b3b}
 #score{font-size:28px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums}
 #score small{display:block;font-size:11px;font-weight:700;color:#ffd84d}
-#stage{flex:1;min-height:0;position:relative;overflow:hidden}
+#stage{touch-action:none;flex:1;min-height:0;position:relative;overflow:hidden}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%}
-#panel{height:218px;flex:none;padding:10px 12px 14px;background:#0b1a2b;display:flex;flex-direction:column;gap:8px;max-width:560px;width:100%;margin:0 auto}
+#panel{height:188px;flex:none;padding:10px 12px 14px;background:#0b1a2b;display:flex;flex-direction:column;gap:8px;max-width:560px;width:100%;margin:0 auto}
+#panel.msg{justify-content:center}#panel.msg #tip{font-size:19px;line-height:1.4}
 #tip{text-align:center;font-weight:700;font-size:15px;min-height:20px}
-#grid{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:8px}
-#grid button{background:#1d4f7a;font-size:14px;line-height:1.2;padding:4px}
-#grid button span{display:block;font-size:22px}
-#grid.gk button{background:#8a5a12}
 #bars{flex:1;display:flex;flex-direction:column;justify-content:space-evenly}
 .bar{opacity:.35}.bar.on,.bar.done{opacity:1}
 .bar p{display:flex;justify-content:space-between;font-size:12px;color:#b8c7d6;margin-bottom:4px}.bar p b{color:#fff;font-size:14px}
@@ -74,7 +71,6 @@ h1{font-size:33px;color:#ffd84d}h2{font-size:21px}
   <div id="stage"><canvas id="c"></canvas></div>
   <div id="panel">
     <div id="tip"></div>
-    <div id="grid" hidden></div>
     <div id="bars" hidden>
       <div class="bar" id="b0"><p><span>fraco</span><b>FORÇA</b><span>forte</span></p><div class="track"><i></i></div></div>
       <div class="bar" id="b1"><p><span>← esquerda</span><b>PRECISÃO</b><span>direita →</span></p><div class="track"><i></i></div></div>
@@ -90,7 +86,7 @@ h1{font-size:33px;color:#ffd84d}h2{font-size:21px}
   <button id="mJoin">Entrar em uma sala</button>
   <button id="mInstall" hidden>⬇ Instalar no aparelho</button>
   <p class="small" id="iosTip" hidden>Para instalar no iPhone: abra no Safari, toque em Compartilhar e depois em "Adicionar à Tela de Início".</p>
-  <p class="small" id="menuNote">Batendo: escolha o canto e toque na tela para parar cada barra o mais perto do centro. No gol: escolha para onde pular.</p>
+  <p class="small" id="menuNote">Batendo: toque no gol onde quer chutar e depois pare as duas barras. Quanto mais perto do centro, mais certeiro. No gol: toque para onde quer pular.</p>
   <button class="alt" id="mTest">🔊 Testar o som</button>
   <p class="small" id="testMsg" hidden></p>
   <div class="two"><button class="alt" id="mSound"></button><button class="alt" id="mMusic"></button></div>
@@ -226,24 +222,25 @@ const kit=i=>{const c=club(G.teams[i]).c,swap=i===1&&G.teams[0]===G.teams[1];ret
 
 /* ---------- regras ---------- */
 // posição no gol: x de -1 (trave esquerda) a 1 (direita), y de 0 (chão) a 1 (travessão)
-const SPOTS=[
- {n:'Ângulo esquerdo',i:'↖',x:-.8,y:.78},{n:'Meio, no alto',i:'↑',x:0,y:.78},{n:'Ângulo direito',i:'↗',x:.8,y:.78},
- {n:'Rasteiro esquerdo',i:'↙',x:-.8,y:.12},{n:'Meio, embaixo',i:'•',x:0,y:.12},{n:'Rasteiro direito',i:'↘',x:.8,y:.12}];
-const DIVES=[{x:-.78,y:.75,rx:.27,ry:.34},{x:0,y:.78,rx:.3,ry:.34},{x:.78,y:.75,rx:.27,ry:.34},{x:-.78,y:.15,rx:.29,ry:.34},{x:0,y:.3,rx:.3,ry:.42},{x:.78,y:.15,rx:.29,ry:.34}];
-// f e p vão de -1 a 1; zero é o centro da barra
-function resolveShot(t,f,p,d){
-  const T=SPOTS[t],K=DIVES[d],weak=Math.max(0,-f),strong=Math.max(0,f),high=T.y>.5;
-  const x=T.x+p*.5;
-  let y=high?T.y*(1-.6*weak)+strong*.75:T.y+strong*1.5;
-  if(T.x===0)y+=Math.max(0,Math.abs(p)-.55)*1.1;
+// limites do que dá para marcar: bem no cantinho é difícil de defender, mas qualquer erro acerta a trave
+const aimAt=(x,y)=>({x:clamp(x,-.94,.94),y:clamp(y,.07,.92)}),diveAt=(x,y)=>({x:clamp(x,-.85,.85),y:clamp(y,.12,.82)});
+const inMiddle=x=>Math.abs(x)<.22;
+const reach=K=>inMiddle(K.x)&&K.y<.5?{rx:.3,ry:.42}:{rx:.28,ry:.34}; // até onde o goleiro alcança em volta do ponto
+// A é o ponto marcado; f (força) e p (precisão) vão de -1 a 1: no centro da barra (zero) a bola vai exatamente no ponto
+function resolveShot(A,f,p,K){
+  A=aimAt(A.x,A.y);K=diveAt(K.x,K.y);
+  const R=reach(K),weak=Math.max(0,-f),strong=Math.max(0,f);
+  const x=A.x+p*.5;
+  let y=A.y*(1-.6*weak)+strong*lerp(1.6,.72,A.y);
+  y+=Math.max(0,Math.abs(p)-.55)*1.1*Math.max(0,1-Math.abs(A.x)/.4); // no meio, muito torto também sobe
   let res;
   if(Math.abs(Math.abs(x)-1)<.045&&y<1.04)res='trave';
   else if(Math.abs(y-1)<.06&&Math.abs(x)<1.04)res='travessao';
   else if(y>1)res='isolou';
   else if(Math.abs(x)>1)res='fora';
-  else if(((x-K.x)/K.rx)**2+((y-K.y)/K.ry)**2<(1+weak*1.1)**2)res='defendeu';
+  else if(((x-K.x)/R.rx)**2+((y-K.y)/R.ry)**2<(1+weak*1.1)**2)res='defendeu';
   else res='gol';
-  return{t,d,x,y,weak,res};
+  return{ax:A.x,kx:K.x,ky:K.y,x,y,weak,res};
 }
 const goals=a=>a.filter(r=>r==='gol').length;
 function decide(res){ // 5 cobranças para cada lado e depois alternadas; acaba antes se ninguém alcançar
@@ -263,13 +260,13 @@ function begin(){
   picks={};show(null);sync();
 }
 function sync(){send({k:'st',G});onState();if(mode==='bot'&&G.phase==='aim')botPlay()}
-function submit(player,d){ // d = {t,f,p} para o chute ou {d} para o pulo
+function submit(player,d){ // d = {x,y,f,p} para o chute ou {x,y} para o pulo
   if(!G||G.phase!=='aim'||d.n!==G.n)return;
-  const spot=v=>Number.isInteger(v)&&v>=0&&v<6,num=v=>typeof v==='number'&&Math.abs(v)<=1;
-  if(player===kicker()){if(!picks.kick&&spot(d.t)&&num(d.f)&&num(d.p))picks.kick=d}
-  else if(!picks.dive&&spot(d.d))picks.dive=d;
+  const num=v=>typeof v==='number'&&Math.abs(v)<=1;if(!num(d.x)||!num(d.y))return;
+  if(player===kicker()){if(!picks.kick&&num(d.f)&&num(d.p))picks.kick=d}
+  else if(!picks.dive)picks.dive=d;
   if(picks.kick&&picks.dive){
-    const k=picks.kick;G.shot=resolveShot(k.t,k.f,k.p,picks.dive.d);picks={};
+    const k=picks.kick;G.shot=resolveShot(k,k.f,k.p,picks.dive);picks={};
     G.res[kicker()].push(G.shot.res);G.phase='shot';sync();
     timer=setTimeout(advance,(RUN+flightTime(G.shot)+3.3)*1000);
   }
@@ -280,39 +277,50 @@ function advance(){
   if(G.winner>=0)G.phase='over';else{G.n++;G.phase='aim'}
   sync();
 }
-const seenKicks=[0,0,0,0,0,0];
+const seenKicks=[];
 const gauss=s=>clamp((Math.random()+Math.random()+Math.random()+Math.random()-2)*s*1.73,-1,1);
+const side=()=>Math.random()<.5?-1:1;
+const botAim=()=>Math.random()<.8?{x:side()*rnd(.55,.88),y:Math.random()<.5?rnd(.08,.3):rnd(.55,.85)}:{x:rnd(-.4,.4),y:rnd(.1,.8)};
 function botPlay(){
   const id=G.id,n=G.n;
-  if(kicker()===1)timer=setTimeout(()=>{if(G&&G.id===id)submit(1,{n,t:Math.random()*6|0,f:gauss(.25),p:gauss(.25)})},rnd(900,2000));
+  if(kicker()===1)timer=setTimeout(()=>{if(G&&G.id===id)submit(1,{n,...botAim(),f:gauss(.25),p:gauss(.25)})},rnd(900,2000));
   else{ // goleiro do computador: chuta um canto, com leve tendência ao que você mais bate
-    const w=seenKicks.map(v=>1+v*.35);let r=Math.random()*w.reduce((a,b)=>a+b),d=0;while((r-=w[d])>0&&d<5)d++;
-    submit(1,{n,d});
+    const old=Math.random()<Math.min(.3,seenKicks.length*.06)&&seenKicks[Math.random()*seenKicks.length|0];
+    const k=old?{x:old.x+rnd(-.2,.2),y:old.y+rnd(-.2,.2)}:botAim();submit(1,{n,...diveAt(k.x,k.y)});
   }
 }
 
 /* ---------- painel do jogador ---------- */
-let bar=null,anim=null,endShown=false,chosen=-1;
-function panel(which){$('grid').hidden=which!=='grid';$('bars').hidden=which!=='bars'}
-SPOTS.forEach((s,i)=>{const b=document.createElement('button');b.innerHTML='<span>'+s.i+'</span><em></em>';b.lastChild.style.fontStyle='normal';b.onclick=()=>choose(i);$('grid').append(b)});
-function choose(i){
-  if(!G||G.phase!=='aim'||chosen>=0)return;
-  chosen=i;play('tick');
+let bar=null,anim=null,endShown=false,chosen=null,aiming=null; // aiming: o dedo ainda está na tela
+const panel=bars=>{$('bars').hidden=!bars;$('panel').classList.toggle('msg',!bars)};
+const canAim=()=>G&&G.phase==='aim'&&!chosen;
+function goalPoint(e){ // do toque na tela para a posição dentro do gol
+  const r=cv.getBoundingClientRect(),q=cv.width/r.width,x=((e.clientX-r.left)*q-cam.x)/cam.k,y=((e.clientY-r.top)*q-cam.y)/cam.k;
+  const[gx,gy,s]=proj(0,0,11),u=(x-gx)/(GX*209*s),v=(gy-y)/(GY*209*s);
+  return Math.abs(u)<1.2&&v>-.3&&v<1.35?(iKick()?aimAt:diveAt)(u,v):null;
+}
+// encostou: mostra a mira; arrastou: ajusta; soltou: confirma
+$('stage').addEventListener('pointerdown',e=>{if(!canAim())return;aiming=goalPoint(e);if(!aiming)$('tip').textContent='Toque dentro do gol 🥅'});
+$('stage').addEventListener('pointermove',e=>{if(aiming&&canAim())aiming=goalPoint(e)||aiming});
+addEventListener('pointerup',()=>{const a=aiming;aiming=null;if(a&&canAim())choose(a)});
+addEventListener('pointercancel',()=>aiming=null);
+function choose(a){
+  chosen=a;play('tick');
   if(iKick()){
-    if(mode==='bot')seenKicks[i]++;
-    panel('bars');$('tip').textContent='Toque na tela para parar a FORÇA';
-    bar={stage:0,t0:performance.now(),v:[0,0],lock:performance.now()+250};
-    for(const n of[0,1]){$('b'+n).className='bar'+(n?'':' on');marker(n,-1)}
-  }else{panel(null);$('tip').textContent='Você vai de '+(i===4?'ficar no meio':SPOTS[i].n.toLowerCase())+'. Aguardando a cobrança…';deliver({n:G.n,d:i})}
+    if(mode==='bot')seenKicks.push(a);
+    $('tip').textContent='Toque na tela para parar a FORÇA';
+    bar={stage:0,t0:performance.now()+350,v:[0,0],lock:performance.now()+400};$('b0').className='bar on';
+  }else{$('tip').textContent='🧤 Você vai pular ali. Aguardando a cobrança…';deliver({n:G.n,...a})}
 }
 const marker=(n,v)=>$('b'+n).querySelector('i').style.left=(v+1)*50+'%';
-// o marcador vai e volta; nas alternadas ele fica mais rápido
-function barValue(now){const T=(bar.stage?1250:1500)*(G.n>=10?.8:1),k=((now-bar.t0)/T)%2;return k<1?k*2-1:3-k*2}
+// o marcador vai e volta bem rápido, e mais ainda nas alternadas
+function barValue(now){const T=(bar.stage?1250:1500)/3*(G.n>=10?.8:1),k=(Math.max(0,now-bar.t0)/T)%2;return k<1?k*2-1:3-k*2}
 function stopBar(){
   const now=performance.now();if(!bar||now<bar.lock||!G||G.phase!=='aim')return;
-  const v=barValue(now),n=bar.stage;bar.v[n]=v;marker(n,v);$('b'+n).className='bar done';play(Math.abs(v)<.12?'good':'tick');
+  const v=barValue(Math.min(now,last)),n=bar.stage; // para onde o marcador estava desenhado, sem atraso
+  bar.v[n]=v;marker(n,v);$('b'+n).className='bar done';play(Math.abs(v)<.12?'good':'tick');
   if(n===0){bar.stage=1;bar.t0=now+350;bar.lock=now+500;$('b1').className='bar on';$('tip').textContent='Agora pare a PRECISÃO'}
-  else{const d={n:G.n,t:chosen,f:bar.v[0],p:bar.v[1]};bar=null;$('tip').textContent='Aguardando o goleiro…';deliver(d)}
+  else{const d={n:G.n,...chosen,f:bar.v[0],p:bar.v[1]};bar=null;$('tip').textContent='Aguardando o goleiro…';deliver(d)}
 }
 const deliver=d=>mode==='guest'?send({k:'in',d}):submit(mine(),d);
 $('game').addEventListener('pointerdown',()=>stopBar());
@@ -320,17 +328,17 @@ addEventListener('keydown',e=>{if(e.code==='Space'&&bar){e.preventDefault();if(!
 
 function onState(){ // roda nos dois aparelhos a cada mudança
   if(G.phase==='aim'){
-    anim=null;bar=null;chosen=-1;
-    const k=iKick();$('grid').className=k?'':'gk';
-    [...$('grid').children].forEach((b,i)=>b.lastChild.textContent=!k&&i===4?'Ficar no meio':SPOTS[i].n);
-    panel('grid');const vovo=club(G.teams[1-kicker()]).old;$('tip').textContent=k?(vovo?'⚽ Você bate! Cuidado com o vovô no gol!':'⚽ Você bate! Onde vai chutar?'):vovo?'👴 O vovô está no gol! Para onde ele pula?':'🧤 Você está no gol! Para onde vai pular?';
+    anim=bar=chosen=aiming=null;
+    const k=iKick(),vovo=club(G.teams[1-kicker()]).old;panel(k);
+    for(const n of[0,1]){$('b'+n).className='bar';marker(n,-1)}
+    $('tip').textContent=k?(vovo?'⚽ Cuidado com o vovô! Marque o chute no gol':'⚽ Você bate! Toque no gol onde quer chutar'):vovo?'👴 Seu goleiro é o vovô! Toque no gol para onde ele pula':'🧤 Você está no gol! Toque no gol para onde quer pular';
     if(G.n===0)newCrowd();
     if(G.n===10)play('voz_alternadas');else play('whistle');
   }else if(G.phase==='shot'){
-    panel(null);bar=null;$('tip').textContent=slowBall(G.shot)?'Ihh… foi devagarzinho…':iKick()?'Lá vai você…':'Lá vem o chute…';
+    panel(false);bar=null;$('tip').textContent=slowBall(G.shot)?'Ihh… foi devagarzinho…':iKick()?'Lá vai você…':'Lá vem o chute…';
     anim={t:0,s:G.shot,kicked:false,landed:false};
   }else if(G.phase==='over'&&!endShown){
-    endShown=true;panel(null);anim=null;
+    endShown=true;panel(false);anim=null;
     const won=G.winner===mine();endStart=performance.now();endConf=[];
     $('endTitle').textContent=won?'Vitória! 🏆':'Derrota';$('endScore').textContent=goals(G.res[0])+' x '+goals(G.res[1]);
     $('endMsg').textContent=club(G.teams[G.winner]).n+' venceu nos pênaltis.'+(mode==='guest'?' Aguarde o dono da sala começar outra.':'');
@@ -468,7 +476,7 @@ setInterval(()=>{
 
 /* ---------- cena: câmera nos olhos de quem chuta ---------- */
 const cv=$('c');let g=cv.getContext('2d');const VW=720,VH=860,RUN=.95;
-const slowBall=s=>(s.t===1||s.t===4)&&s.weak>.25;
+const slowBall=s=>Math.abs(s.ax)<.3&&s.weak>.25;
 const baseTime=s=>.5+s.weak*.35,flightTime=s=>baseTime(s)*(slowBall(s)?2:1); // fraco no meio: metade da velocidade
 // metros para tela: x lateral, y altura, z distância da bola até o gol (11 m)
 const proj=(x,y,z)=>{const s=1/(1+z/6);return[360+x*209*s,250+510*s-y*209*s,s]};
@@ -529,19 +537,19 @@ function oldHead(x,y,r,up){ // careca, cabelo branco dos lados, óculos, bigode 
   for(const d of[-1,1]){disc(d*r*.4,-r*.08,r*.33,'#111');disc(d*r*.4,-r*.08,r*.24,'#dff1ff');disc(d*r*.4,-r*.05,r*.09,'#111');stroke([[d*r*.2,-r*.5],[d*r*.62,-r*.46]],'#fff',r*.16)}
   stroke([[-r*.45,-r*.72],[r*.45,-r*.72]],'#7d4e30',r*.07);stroke([[-r*.35,-r*.86],[r*.35,-r*.86]],'#7d4e30',r*.07);g.restore();
 }
-function pose(d){ // corpo esticado na direção do canto escolhido
-  const hx=DIVES[d].x*GX,side=Math.sign(DIVES[d].x);
-  if(d===4)return{fl:[-.4,0],fr:[.4,0],hip:[0,.62],sh:[0,1.1],head:[0,1.42],hl:[-.4,.6],hr:[.4,.6]};
-  if(d===1)return{fl:[-.14,.35],fr:[.2,.5],hip:[0,1.2],sh:[0,1.75],head:[0,2.02],hl:[-.28,2.4],hr:[.28,2.4]};
-  const high=d<3,a=(high?1.02:1.42)*side,H=[hx,DIVES[d].y*GY+(high?.12:0)],v=[Math.sin(a),Math.cos(a)],q=[v[1],-v[0]];
+function pose(K){ // corpo esticado na direção do ponto escolhido
+  const hx=K.x*GX,hy=K.y*GY,side=Math.sign(K.x)||1;
+  if(inMiddle(K.x)&&K.y<.5)return{fl:[-.4,0],fr:[.4,0],hip:[hx*.5,.62],sh:[hx*.7,1.1],head:[hx*.7,1.42],hl:[hx-.2,Math.max(.25,hy)],hr:[hx+.2,Math.max(.25,hy)]};
+  if(inMiddle(K.x)){const h=hy+.08;return{fl:[hx*.4-.14,Math.max(0,h-2.05)],fr:[hx*.4+.2,Math.max(.1,h-1.9)],hip:[hx*.6,Math.max(.85,h-1.2)],sh:[hx*.8,Math.max(1.36,h-.65)],head:[hx*.8,Math.max(1.66,h-.38)],hl:[hx-.2,h],hr:[hx+.2,h]}}
+  const up=clamp((K.y-.15)/.6,0,1),a=lerp(1.42,1.02*lerp(.5,1,clamp((Math.abs(K.x)-.22)/.45,0,1)),up)*side,H=[hx,hy+up*.12],v=[Math.sin(a),Math.cos(a)],q=[v[1],-v[0]];
   const at=(l,o)=>[H[0]-v[0]*l+q[0]*o,Math.max(.1,H[1]-v[1]*l+q[1]*o)];
   return{fl:at(2.35,-.22),fr:at(2.2,.3),hip:at(1.45,0),sh:at(.88,0),head:at(.62,.05),hl:at(0,-.13),hr:at(.02,.16)};
 }
 function drawKeeper(k,t,colors,fall){
   const old=!!club(G.teams[1-kicker()]).old,base=old?STAND_OLD:STAND;
   const J={};const sway=(old?Math.sin(t*22)*.012+Math.sin(t*1.4)*.06:Math.sin(t*3)*.18)*(1-k);
-  const D=anim?pose(anim.s.d):base;
-  for(const n in base){const a=base[n],b=D[n];let y=lerp(a[1],b[1],k);if(fall)y=Math.max(n==='head'?.28:.1,y-fall*(anim.s.d===4?0:1.8));J[n]=proj(lerp(a[0]+sway,b[0],k),y+(n[0]!=='f'?Math.abs(Math.sin(t*6))*(old?.008:.03)*(1-k):0),10.8)}
+  const D=anim?pose({x:anim.s.kx,y:anim.s.ky}):base;
+  for(const n in base){const a=base[n],b=D[n];let y=lerp(a[1],b[1],k);if(fall)y=Math.max(n==='head'?.28:.1,y-fall*(inMiddle(anim.s.kx)&&anim.s.ky<.5?0:1.8));J[n]=proj(lerp(a[0]+sway,b[0],k),y+(n[0]!=='f'?Math.abs(Math.sin(t*6))*(old?.008:.03)*(1-k):0),10.8)}
   const u=209*proj(0,0,10.8)[2],shirt=colors[0]==='#fff'||colors[0]==='#111'?(colors[2]!=='#fff'&&colors[2]!=='#111'?colors[2]:'#ff8a1f'):colors[0],dark='#0c1420',skin='#c98f62';
   g.fillStyle='#0005';g.beginPath();g.ellipse(J.hip[0],proj(0,0,10.8)[1]+3,u*.5,6,0,0,7);g.fill();
   if(old){ // a bengala fica no chão quando ele voa
@@ -572,14 +580,16 @@ function drawLeg(x,y,rot,scale,colors,right){ // canela e chuteira vistas de cim
   g.fillStyle=colors[1]==='#111'?'#ffd84d':colors[1];for(let i=0;i<4;i++)g.fillRect(-12,-42+i*14,26,5);
   g.restore();
 }
+const cam={k:1,x:0,y:0,near:1}; // near: 1 perto do gol (mira e chute), 0 afastada (resultado)
 function scene(now,dt){
   const w=cv.width,h=cv.height,time=now/1000,T=anim?anim.t:0,s=anim&&anim.s;
   const k=Math.min(w/VW,h/VH),party=anim&&anim.landed&&s.res==='gol';
   // corrida até a bola: a câmera se aproxima e balança
   const run=anim?clamp(T/(RUN-.2),0,1):0,bob=anim&&T<RUN?Math.abs(Math.sin(T*13))*9*(1-run*.5):Math.sin(time*1.5)*2;
-  const zoom=lerp(.93,1.04,run);
+  cam.near+=((anim&&anim.landed?0:1)-cam.near)*Math.min(1,dt*6);
+  const zoom=lerp(1,lerp(1.16,1.24,run),cam.near);
   g.setTransform(1,0,0,1,0,0);g.fillStyle='#2a8441';g.fillRect(0,0,w,h);
-  g.setTransform(k*zoom,0,0,k*zoom,w/2-360*k*zoom,h/2-430*k*zoom+bob*k+(1-zoom)*0);
+  cam.k=k*zoom;cam.x=w/2-360*cam.k;cam.y=h/2-lerp(430,505,cam.near)*cam.k+bob*k;g.setTransform(cam.k,0,0,cam.k,cam.x,cam.y);
   drawField(time,party);
   const col=[kit(kicker()),kit(1-kicker())],F=s?flightTime(s):1,u=s?(T-RUN)/F:-1,after=u>1?T-RUN-F:0;
   // bola: do chão até o alvo e depois o desfecho
@@ -591,7 +601,7 @@ function scene(now,dt){
       const a=after,q=Math.min(1,a/.35),side=Math.sign(X)||1;spin+=q*3;
       const drop=(y0,v)=>{let y=y0+v*a-4.9*a*a;if(y<.11)y=.11+Math.abs(Math.sin(a*7))*.25*Math.exp(-a*2.5);return y};
       if(s.res==='gol'){b=[X*(1-.03*q),drop(Y,0),11+1.5*q];behind=true}
-      else if(s.res==='defendeu'){if(s.d===1||s.d===4)b=null;else b=[X+side*2.6*Math.min(a,1.2),drop(Y,1.5),11-Math.min(a,1.2)*1.5]}
+      else if(s.res==='defendeu'){if(inMiddle(s.kx))b=null;else b=[X+side*2.6*Math.min(a,1.2),drop(Y,1.5),11-Math.min(a,1.2)*1.5]}
       else if(s.res==='trave')b=[X-side*(Math.abs(s.x)<1?1:-1)*1.8*Math.min(a,1.3),drop(Y,.6),11-4*Math.min(a,1.3)];
       else if(s.res==='travessao')b=[X,drop(Y,3.2),11+(s.y>1?5:-3)*Math.min(a,1.2)];
       else{b=[X*(1+a*.9),Math.max(.11,Y+(s.res==='isolou'?7:1.5)*a-(s.res==='isolou'?1.2:3)*a*a),11+9*Math.min(a,.75)];behind=true}
@@ -606,8 +616,15 @@ function scene(now,dt){
   const dive=s?clamp((T-RUN-D0-.08)/(D1-D0-.08),0,1):0,fell=s?Math.max(0,T-RUN-D1):0,J=drawKeeper(1-(1-dive)**2,time,col[1],Math.min(1,fell*1.8)**2);
   if(!b){const p=[(J.hl[0]+J.hr[0])/2,(J.hl[1]+J.hr[1])/2];drawBall(p[0],p[1],13,1)}
   if(!behind||(s.res!=='gol'&&b[1]>GY))ballAt();
-  // alvo escolhido, só na tela de quem escolheu
-  if(G.phase==='aim'&&chosen>=0){const S=SPOTS[chosen],p=proj(S.x*GX,Math.max(.25,S.y*GY),11);g.strokeStyle=iKick()?'#ffd84d':'#58c8ff';g.lineWidth=5;g.beginPath();g.arc(p[0],p[1],24+Math.sin(time*6)*3,0,7);g.stroke();stroke([[p[0]-9,p[1]],[p[0]+9,p[1]]],g.strokeStyle,4);stroke([[p[0],p[1]-9],[p[0],p[1]+9]],g.strokeStyle,4)}
+  // mira, só na tela de quem escolheu; quem bate continua vendo onde marcou para comparar
+  if(canAim()&&!aiming){g.globalAlpha=.1+Math.sin(time*5)*.06;quad([proj(-GX,0,11),proj(-GX,GY,11),proj(GX,GY,11),proj(GX,0,11)],iKick()?'#ffd84d':'#58c8ff');g.globalAlpha=1}
+  const A=aiming||chosen;
+  if(A&&(G.phase==='aim'||s&&iKick())){
+    const c=iKick()?'#ffd84d':'#58c8ff',p=proj(A.x*GX,A.y*GY,11),r=G.phase==='aim'?20+Math.sin(time*6)*2:14;g.globalAlpha=G.phase==='aim'?1:.55;
+    if(!iKick()){const R=reach(A);g.fillStyle='#58c8ff44';g.beginPath();g.ellipse(p[0],p[1],R.rx*GX*209*p[2],R.ry*GY*209*p[2],0,0,7);g.fill()}
+    for(const[col,w]of[['#000a',8],[c,4]]){g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.arc(p[0],p[1],r,0,7);g.stroke();for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]])stroke([[p[0]+dx*r*.55,p[1]+dy*r*.55],[p[0]+dx*r*1.5,p[1]+dy*r*1.5]],col,w)}
+    disc(p[0],p[1],3,c);g.globalAlpha=1;
+  }
   // pernas: parada, corrida e chute com a direita
   const step=anim&&T<RUN?Math.sin(T*13)*26:0,sw=anim?clamp((T-RUN+.16)/.3,0,1):0,follow=Math.sin(sw*Math.PI);
   drawLeg(236,838-(anim?run*36:0)+step*.7,.1,1,col[0],false);
